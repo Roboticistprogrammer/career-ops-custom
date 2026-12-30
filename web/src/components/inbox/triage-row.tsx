@@ -19,7 +19,7 @@ import { inboxName } from "@/lib/inbox-name.mjs";
 
 const ELIGIBILITY_WARNING = "Location may not be eligible from where you can work: verify";
 
-export type RowScore = { score: number | null; tone: "good" | "warn" | "bad" | "muted"; jobId: string; running: boolean; reportN?: number | null; needsReview?: boolean };
+export type RowScore = { score: number | null; tone: "good" | "warn" | "bad" | "muted"; jobId: string; running: boolean; reportN?: number | null; needsReview?: boolean; canProceed?: boolean };
 
 function agoLabel(t: T, age: number | null): string | null {
   if (age == null) return null;
@@ -50,6 +50,8 @@ export function TriageRow({
   onToggleSelect,
   onSave,
   onSkip,
+  onDismissLocation,
+  onProceed,
 }: {
   index: number;
   cursor: boolean;
@@ -68,6 +70,10 @@ export function TriageRow({
   onToggleSelect: () => void;
   onSave: () => void;
   onSkip: () => void;
+  /** Hides the location warning on this posting for good. */
+  onDismissLocation: () => void;
+  /** Answers this posting's dealbreaker stop with "go ahead". */
+  onProceed: () => void;
 }) {
   const t = useT();
   const ago = agoLabel(t, age);
@@ -121,13 +127,24 @@ export function TriageRow({
         </p>
         <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-faint">
           {job.location && (
-            <span className="inline-flex items-center gap-0.5 truncate">
+            <span className="inline-flex max-w-full items-center gap-0.5">
               {eligibility === "warn" && (
                 <span role="img" aria-label={ELIGIBILITY_WARNING} title={ELIGIBILITY_WARNING} className="inline-flex shrink-0">
                   <AlertTriangle aria-hidden="true" className="size-3 text-amber-800 dark:text-amber-400" />
                 </span>
               )}
-              {job.location}
+              <span className="truncate">{job.location}</span>
+              {eligibility === "warn" && (
+                <button
+                  type="button"
+                  onClick={onDismissLocation}
+                  title={t("Dismiss this location warning for this posting")}
+                  aria-label={t("Dismiss the location warning for {company} {role}", { company: name.company, role: name.role })}
+                  className="inline-flex size-6 shrink-0 items-center justify-center rounded text-amber-800 transition-colors hover:bg-surface-hover dark:text-amber-400"
+                >
+                  <X aria-hidden="true" className="size-3" />
+                </button>
+              )}
             </span>
           )}
           {/* Pay exactly as the scan recorded it. No estimate, and nothing when it is absent. */}
@@ -161,9 +178,22 @@ export function TriageRow({
       {/* EVALUADA state (right-aligned, visually distinct from raw rows) */}
       {scored?.needsReview ? (
         <div className="flex shrink-0 items-center gap-1">
-          <Link href={`/jobs/${scored.jobId}`} className="flex items-center gap-1.5 text-xs text-amber-800 dark:text-amber-400">
-            <CirclePause className="size-3.5" /> {t("Needs review")}
-          </Link>
+          <div className="flex items-center gap-1 max-sm:flex-col max-sm:items-end max-sm:gap-0">
+            <Link href={`/jobs/${scored.jobId}`} className="flex items-center gap-1.5 text-xs text-amber-800 dark:text-amber-400">
+              <CirclePause className="size-3.5" /> {t("Needs review")}
+            </Link>
+            {scored.canProceed && (
+              <button
+                type="button"
+                onClick={onProceed}
+                title={t("Go past the rule that stopped this posting and save it to your shortlist. No tokens until you score it.")}
+                aria-label={t("Proceed anyway with {company} {role}", { company: name.company, role: name.role })}
+                className="inline-flex items-center justify-center rounded-md px-2 py-1 text-xs font-medium text-muted transition-colors hover:bg-surface-hover hover:text-brand-text max-sm:min-h-[44px] max-sm:pr-0"
+              >
+                {t("Proceed anyway")}
+              </button>
+            )}
+          </div>
           <button
             type="button"
             onClick={onSkip}
