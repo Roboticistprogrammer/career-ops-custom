@@ -39,4 +39,18 @@ for (const evaluationInstructions of [null, ".evaluation-instructions-x/instruct
     assert.match(omitted, /Use WebFetch to read the posting/);
     assert.doesNotMatch(omitted, /jd_reference|\(pasted\)/);
   });
+
+  test(`"evaluate anyway" answers the dealbreaker gate and nothing else (${label})`, () => {
+    const url = "https://jobs.example.test/1";
+    const plain = buildPrompt({ ...BASE, input: url, evaluationInstructions });
+    const anyway = buildPrompt({ ...BASE, input: url, evaluationInstructions, evaluateAnyway: true });
+    assert.match(anyway, /DEALBREAKER GATE ALREADY ANSWERED/);
+    assert.match(anyway, /Every other gate still applies, including the blacklist, a closed or unreadable posting, and agency confirmation/);
+    assert.match(anyway, /changes no rule and no score/);
+    assert.doesNotMatch(plain, /ALREADY ANSWERED/);
+    for (const value of [false, undefined, "true", 1]) {
+      assert.equal(buildPrompt({ ...BASE, input: url, evaluationInstructions, evaluateAnyway: value }), plain, "only true is a yes");
+    }
+    assert.doesNotMatch(buildPrompt({ ...BASE, kind: "research", input: url, evaluateAnyway: true }), /ALREADY ANSWERED/);
+  });
 }
