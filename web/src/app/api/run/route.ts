@@ -46,7 +46,7 @@ export const maxDuration = 800; // a real oferta evaluation / pdf-mode CV tailor
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
 
 export async function POST(req: Request) {
-  const body = await readJsonObject<{ kind?: string; input?: string; cliId?: string; brief?: unknown; evaluationSections?: unknown; ats?: unknown }>(req, { maxBytes: MAX_BODY_BYTES });
+  const body = await readJsonObject<{ kind?: string; input?: string; cliId?: string; brief?: unknown; evaluationSections?: unknown; evaluateAnyway?: unknown; ats?: unknown }>(req, { maxBytes: MAX_BODY_BYTES });
   if (!body) return new Response(JSON.stringify({ error: "bad json" }), { status: 400 });
   const { kind = "evaluate", input, cliId: requestedCliId, brief } = body;
   const evaluation = kind === "evaluate" ? parseEvaluationOptions(body.evaluationSections) : undefined;
@@ -288,6 +288,8 @@ export async function POST(req: Request) {
       prefetchedJd,
       closedEvidence,
       localJd: localJd?.ok ? { reference: localJd.reference, text: localJd.text } : null,
+      // The user's own yes to a dealbreaker stop. Only the literal true counts.
+      evaluateAnyway: body.evaluateAnyway === true,
     });
 
     const isClaude = cliId === "claude";

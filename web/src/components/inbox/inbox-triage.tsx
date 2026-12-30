@@ -23,6 +23,8 @@ import { useEvaluationOptions } from "@/components/evaluation-options";
 import { CONFIG_KEY, subscribeConfig } from "@/lib/config-events.mjs";
 import { DEFAULT_INBOX_SORT, INBOX_SORT_STORAGE_KEY, readInboxSort, writeInboxSort } from "@/lib/inbox-sort-pref.mjs";
 import { useT } from "@/components/i18n-provider";
+import { useWarningAnswers } from "@/components/warning-answers";
+import { canEvaluateAnyway, hasWarningAnswer, stopAnswered } from "@/lib/warning-answers.mjs";
 import { inboxName } from "@/lib/inbox-name.mjs";
 
 const SHORTLIST_KEY = "career-ops:shortlist";
@@ -54,6 +56,7 @@ export function InboxTriage({
   const t = useT();
   const { jobs, ready: jobsReady, startJob } = useJobs();
   const { sections, setSections } = useEvaluationOptions();
+  const { answers, answer } = useWarningAnswers();
   // Serialize skip/undo per URL so a fast Undo cannot lose the race to Skip.
   const skipChain = useRef(new Map<string, Promise<void>>());
   const undoRunning = useRef(new Set<UndoNotice["fn"]>());
@@ -185,10 +188,12 @@ export function InboxTriage({
     }
     const m = new Map<string, RowScore>();
     for (const [url, j] of best) {
-      m.set(url, { score: j.result?.score ?? null, tone: j.result?.tone ?? "muted", jobId: j.id, running: j.status === "running", reportN: j.reportN, needsReview: evaluationNeedsReview(j) });
+      // The user said go ahead: the posting is unscored again, not under review.
+      if (stopAnswered(j, answers)) continue;
+      m.set(url, { score: j.result?.score ?? null, tone: j.result?.tone ?? "muted", jobId: j.id, running: j.status === "running", reportN: j.reportN, needsReview: evaluationNeedsReview(j), canProceed: canEvaluateAnyway(j) });
     }
     return m;
-  }, [jobs]);
+  }, [jobs, answers]);
 
   // facet options — only surface what's actually present in the (non-hidden) data
   const availSources = useMemo(() => {
@@ -299,6 +304,26 @@ export function InboxTriage({
     };
     setUndo(notice);
     void actions.skip();
+  };
+  // Both answers are free, remembered per posting, and undone from the same toast.
+  const dismissLocation = (job: InboxJob) => {
+    answer("location", job.url, true);
+    setUndo({
+      label: t("Location warning dismissed for {company}", { company: inboxName(job).company }),
+      fn: async () => answer("location", job.url, false),
+    });
+  };
+  const proceed = (job: InboxJob) => {
+    const alreadySaved = isShortlisted(job.url);
+    answer("dealbreaker", job.url, true);
+    if (!alreadySaved) setShortlist((s) => [...s, { url: job.url, company: job.company, role: job.role }]);
+    setUndo({
+      label: t("{company} is in your shortlist, ready to score", { company: inboxName(job).company }),
+      fn: async () => {
+        answer("dealbreaker", job.url, false);
+        if (!alreadySaved) setShortlist((s) => s.filter((item) => item.url !== job.url));
+      },
+    });
   };
   const restoreHidden = async () => {
     if (restoreRunning.current) return;
@@ -554,7 +579,7 @@ export function InboxTriage({
               age={e.age}
               reason={e.fit?.reason ?? ""}
               seniority={e.seniority}
-              eligibility={e.eligibility}
+              eligibility={hasWarningAnswer(answers, "location", e.job.url) ? null : e.eligibility}
               targetSeniority={targetSeniority}
               scored={scoreByUrl.get(e.job.url)}
               postingAge={ages[e.job.url]}
@@ -563,6 +588,8 @@ export function InboxTriage({
               onToggleSelect={() => toggleSelect(e.job.url)}
               onSave={() => save(e.job)}
               onSkip={() => skip(e.job)}
+              onDismissLocation={() => dismissLocation(e.job)}
+              onProceed={() => proceed(e.job)}
             />
           ))}
         </ul>

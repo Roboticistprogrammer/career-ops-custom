@@ -180,3 +180,13 @@ test("an unsafe PDF or HTML reference is still refused before any worker", async
     assert.deepEqual(globalThis.__localJdLaunches, [], input);
   }
 });
+
+test("the user's answer to a dealbreaker stop reaches the worker, and only a literal true counts", async (t) => {
+  const url = "https://jobs.example.test/fixture/1";
+  for (const [evaluateAnyway, carried] of [[true, true], ["true", false], [undefined, false]]) {
+    fixture(t);
+    const { status } = await run(url, { evaluateAnyway });
+    assert.equal(status, 200);
+    assert.equal(/DEALBREAKER GATE ALREADY ANSWERED/.test(promptOf(globalThis.__localJdLaunches[0])), carried, String(evaluateAnyway));
+  }
+});
