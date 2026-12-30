@@ -69,12 +69,15 @@ export function DiscoveryCard({
   inPipeline,
   evaluatedN,
   layout = "card",
+  onSkip,
 }: {
   offer: DiscoveredOffer;
   inPipeline: boolean;
   evaluatedN?: string;
   /** "row" lays the same content out as one wide row, for the list view. */
   layout?: "card" | "row";
+  /** Shows a Skip button, for a list the user works through. */
+  onSkip?: () => void;
 }) {
   const row = layout === "row";
   const { added, adding, addToPipeline } = useExplore();
@@ -211,6 +214,17 @@ export function DiscoveryCard({
             >
               {t("Evaluate")} <Coins className="size-3.5 opacity-80" />
             </button>
+            {onSkip && (
+              <button
+                type="button"
+                onClick={onSkip}
+                title={t("Not for you? Takes it off your matches. No tokens.")}
+                aria-label={t("Skip {company} {role}", { company: offer.company, role: offer.title })}
+                className="inline-flex items-center justify-center whitespace-nowrap rounded-md px-2.5 py-2 text-xs font-medium text-muted transition-colors hover:bg-surface-hover hover:text-foreground max-sm:min-h-[44px]"
+              >
+                {t("Skip")}
+              </button>
+            )}
           </div>
         )}
       </div>

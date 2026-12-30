@@ -229,3 +229,17 @@ test("setInboxSkip refuses an unmatched URL and leaves the file untouched", asyn
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a skip finds its row when the link carries a tracking tag the row dropped, and undo does too", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "co-inbox-skip-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "pipeline.md");
+  fs.writeFileSync(file, FIXTURE);
+  const tagged = `${ACME}?utm_source=api`;
+  assert.equal((await setInboxSkip(file, tagged, true)).changed, 1);
+  assert.equal(fs.readFileSync(file, "utf8"), FIXTURE.replace(ACME_PENDING, ACME_SKIPPED));
+  assert.equal((await setInboxSkip(file, tagged, false)).changed, 1);
+  assert.equal(fs.readFileSync(file, "utf8"), FIXTURE);
+  assert.deepEqual(await setInboxSkip(file, `${ACME}0?utm_source=api`, true), { ok: false, error: "unmatched" }, "another posting is not a match");
+  assert.deepEqual(await setInboxSkip(file, `${ACME}?gh_jid=9`, true), { ok: false, error: "unmatched" }, "a query that names a posting still counts");
+});

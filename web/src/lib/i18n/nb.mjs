@@ -605,6 +605,7 @@ export const NB_MESSAGES = /** @type {const} */ ({
   "No work-mode data": "Ingen data om arbeidsmodus",
   "No workers yet. Hit <b>Evaluate</b> on an inbox posting to start one.": "Ingen arbeidere ennå. Trykk på <b>Evaluate</b> på et innlegg i innboksen for å starte en.",
   "Not due yet": "Ikke forfalt ennå",
+  "Not for you? Takes it off your matches. No tokens.": "Ikke noe for deg? Fjerner den fra treffene dine. Ingen tokens.",
   "Not enough applications yet": "Ikke nok søknader ennå",
   "Not enough signal yet": "Ikke nok signal ennå",
   "not scored": "ikke vurdert",

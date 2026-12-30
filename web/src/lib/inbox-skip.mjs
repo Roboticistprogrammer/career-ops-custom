@@ -10,13 +10,27 @@
  * the core's inbox-skip.mjs (#5269). This file only loads the core pipeline
  * lock from the checkout and hands it over.
  */
+import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 import { postingUrl } from "./posting-url.mjs";
 import { applyInboxSkip, inboxRowTarget, jobUrlFromRest, setInboxSkip as setInboxSkipWithLock } from "./core/inbox-skip.mjs";
+import { normalizeUrl } from "./core/url-key.mjs";
 
 export { postingUrl, applyInboxSkip, jobUrlFromRest };
 
 const unlocked = (_pipelinePath, run) => run();
+
+/** The link of `url`'s posting as its pipeline.md row has it, or null. Scan
+ *  history keeps tracking tags (`?utm_source=api`) that the row drops. */
+function linkInFile(pipelinePath, url) {
+  const key = postingUrl(url) && normalizeUrl(url);
+  if (!key) return null;
+  for (const line of fs.readFileSync(pipelinePath, "utf8").split(/\r?\n/)) {
+    const link = jobUrlFromRest(line.replace(/^\s*-\s*\[[ xX]\]/, ""));
+    if (link && normalizeUrl(link) === key) return link;
+  }
+  return null;
+}
 
 /**
  * Read-modify-write `pipeline.md` under the core pipeline lock when available.
@@ -34,14 +48,16 @@ export async function setInboxSkip(pipelinePath, url, done, options = {}) {
   if (!parsed) return { ok: false, error: "invalid-url" };
 
   const lockModule = options.lockModule;
-  if (!lockModule) return setInboxSkipWithLock(pipelinePath, parsed, done, unlocked);
-
-  const mod = await import(/* webpackIgnore: true */ pathToFileURL(lockModule).href);
-  if (typeof mod.withPipelineLock !== "function") {
+  const mod = lockModule ? await import(/* webpackIgnore: true */ pathToFileURL(lockModule).href) : null;
+  if (mod && typeof mod.withPipelineLock !== "function") {
     throw new Error("pipeline-lock.mjs has no withPipelineLock");
   }
-  return setInboxSkipWithLock(pipelinePath, parsed, done, mod.withPipelineLock, {
+  const set = (target) => setInboxSkipWithLock(pipelinePath, target, done, mod?.withPipelineLock ?? unlocked, {
     timeoutMs: options.timeoutMs ?? (Number(process.env.CAREER_OPS_WEB_LOCK_TIMEOUT_MS) || 5_000),
     retryMs: 50,
   });
+  const result = await set(parsed);
+  if (result.ok || result.error !== "unmatched") return result;
+  const link = linkInFile(pipelinePath, parsed);
+  return link ? set(link) : result;
 }

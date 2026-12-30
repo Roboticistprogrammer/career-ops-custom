@@ -24,9 +24,18 @@ import { companyPresentation } from "@/lib/company-presentation.mjs";
 import { ApplyNext } from "@/components/apply-next";
 import { resolveHeroState, mayClaimAllClear, showsQueue, missingSourceLabel, displayCounts } from "@/lib/home/hero-state.mjs";
 import { homeFollowupRemainder } from "@/lib/home/followups-shown.mjs";
+import { inboxLookup, skipMatch } from "@/lib/home/skip-match.mjs";
+import { queueInboxSkip } from "@/lib/inbox-skip-client.mjs";
 import { useT } from "@/components/i18n-provider";
 import { rich } from "@/lib/i18n/rich";
 import { intlLocale } from "@/lib/i18n";
+
+/** What the undo bar can take back: a tracker decision (`n`), or a skipped match,
+ *  whose `saved` tells whether the skip reached the file. */
+type UndoNotice = { label: string; busy?: boolean; error?: string } & (
+  | { n: string; match?: undefined }
+  | { match: DiscoveredOffer; saved: Promise<boolean> }
+);
 
 // The retention "Today": a dual-loop action queue (the maintainer's
 // "N new matches this week · M follow-ups due"). SUPPLY loop = fresh free-scan
@@ -67,7 +76,10 @@ export function TodayDashboard({
   const [freshCount, setFreshCount] = useState(0);
   const [freshLoading, setFreshLoading] = useState(true);
   const [freshError, setFreshError] = useState(false);
-  const [decisionUndo, setDecisionUndo] = useState<{ n: string; label: string; busy?: boolean; error?: string } | null>(null);
+  const [decisionUndo, setDecisionUndo] = useState<UndoNotice | null>(null);
+  const [skipped, setSkipped] = useState<string[]>([]); // matches hidden before the next fetch leaves them out
+  const [skipError, setSkipError] = useState("");
+  const skipChain = useRef(new Map<string, Promise<void>>());
   const [savingDecisions, setSavingDecisions] = useState<string[]>([]);
   const requestGeneration = useRef(0);
   const router = useRouter();
@@ -144,10 +156,39 @@ export function TodayDashboard({
     return () => clearTimeout(timer);
   }, [decisionUndo]);
 
-  const undoDecision = async (notice: { n: string; label: string }) => {
+  const matches = fresh.filter((o) => !skipped.includes(o.url));
+  const inInbox = useMemo(() => inboxLookup(inbox), [inbox]);
+  const skipFresh = (offer: DiscoveredOffer) => {
+    setSkipError("");
+    setSkipped((urls) => [...urls, offer.url]);
+    const saved = skipMatch(skipChain.current, offer, inInbox(offer.url)).then(
+      () => {
+        router.refresh();
+        // The page holds the first matches only; fetch more before they run out.
+        if (freshCount > fresh.length && matches.length <= 7) refetch();
+        return true;
+      },
+      () => {
+        setSkipped((urls) => urls.filter((url) => url !== offer.url));
+        setSkipError(t("Could not skip {company}. Please try Skip again.", { company: offer.company }));
+        setDecisionUndo((current) => (current?.match === offer ? null : current));
+        return false;
+      },
+    );
+    setDecisionUndo({ label: t("Skipped {company}", { company: offer.company }), match: offer, saved });
+  };
+
+  const undoDecision = async (notice: UndoNotice) => {
     setDecisionUndo({ ...notice, busy: true });
     try {
-      await undoStatus(notice.n);
+      if (notice.match) {
+        // A skip that failed has already put its card back.
+        if (await notice.saved) await queueInboxSkip(skipChain.current, notice.match.url, false);
+        setSkipped((urls) => urls.filter((url) => url !== notice.match.url));
+        if (!fresh.some((o) => o.url === notice.match.url)) refetch();
+      } else {
+        await undoStatus(notice.n);
+      }
       setDecisionUndo(null);
       router.refresh();
     } catch (cause) {
@@ -177,7 +218,7 @@ export function TodayDashboard({
     [awaiting, legitimacy, ages],
   );
 
-  const newThisWeek = freshCount;
+  const newThisWeek = freshCount - (fresh.length - matches.length);
   const dataLoading = followupsLoading || freshLoading;
   const dataError = followupsError || freshError;
   // Derived from the flags refetch() already maintains — no second fetch loop
@@ -207,7 +248,6 @@ export function TodayDashboard({
   // the outage. See displayCounts().
   const shown = displayCounts({ followupsError, freshError, overdue, newThisWeek });
   const followupRest = homeFollowupRemainder(followups.length, overdue);
-  const inboxUrls = useMemo(() => new Set(inbox.map((j) => j.url)), [inbox]);
   const dueFollowups = useMemo(
     () => selectDueFollowups(followups, Math.max(followups.length, 1)),
     [followups],
@@ -389,16 +429,17 @@ export function TodayDashboard({
       )}
 
       {/* C. Fresh matches this week (supply loop) */}
-      {!freshError && fresh.length > 0 && (
+      {!freshError && matches.length > 0 && (
         <Section icon={Sparkles} title={t("Fresh matches this week")} hint={t("Found by your free scans · 0 tokens")}>
+          {skipError && <p role="alert" className="mb-3 text-sm text-red-700 dark:text-red-400">{skipError}</p>}
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {fresh.slice(0, 6).map((o) => (
-              <DiscoveryCard key={o.url} offer={o} inPipeline={inboxUrls.has(o.url)} />
+            {matches.slice(0, 6).map((o) => (
+              <DiscoveryCard key={o.url} offer={o} inPipeline={inInbox(o.url)} onSkip={() => skipFresh(o)} />
             ))}
           </div>
-          {fresh.length > 6 && (
+          {newThisWeek > 6 && (
             <Link href="/explore?view=fresh" className="mt-3 inline-flex items-center text-sm text-muted transition hover:text-brand-text max-sm:min-h-[44px]">
-              {t("See all {n} →", { n: freshCount })}
+              {t("See all {n} →", { n: newThisWeek })}
             </Link>
           )}
         </Section>
