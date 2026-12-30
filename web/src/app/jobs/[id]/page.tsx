@@ -16,6 +16,7 @@ import { HeroGlow } from "@/components/hero-glow";
 import { Badge } from "@/components/ui/badge";
 import { CoverAnswers } from "@/components/jobs/cover-answers";
 import { JobResultActions } from "@/components/jobs/job-result-actions";
+import { StopActions } from "@/components/jobs/stop-actions";
 import { useT } from "@/components/i18n-provider";
 
 export default function JobPage({ params }: { params: Promise<{ id: string }> }) {
@@ -72,9 +73,12 @@ export default function JobPage({ params }: { params: Promise<{ id: string }> })
           <p className="mt-2 text-sm text-muted">
             {gate.legacy ? t("The saved output records an evaluation stop. The earlier run's process exit could not be verified; its technical details are kept below.") : t("No score or evaluation report was created. Your conditions were kept.")}
           </p>
-          <button type="button" onClick={() => window.dispatchEvent(new CustomEvent("co-assistant"))} className="mt-3 rounded-md border border-border bg-surface px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-surface-hover">
-            {t("Open assistant to review")}
-          </button>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <StopActions key={job.id} job={job} />
+            <button type="button" onClick={() => window.dispatchEvent(new CustomEvent("co-assistant"))} className="rounded-md border border-border bg-surface px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-surface-hover max-sm:min-h-[44px]">
+              {t("Open assistant to review")}
+            </button>
+          </div>
           {gate.legacy && (
             <details className="mt-3 text-sm text-muted">
               <summary className="cursor-pointer font-medium">{t("Earlier run details")}</summary>
